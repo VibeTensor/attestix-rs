@@ -10,7 +10,9 @@
 //!  1. each JWT signature verifies under the server key;
 //!  2. each JWT is not expired (`exp`) - checked when `now` is supplied;
 //!  3. cycles (a repeated `jti`) are rejected;
-//!  4. capability attenuation: a child's `att` MUST be a subset of its parent's.
+//!  4. capability attenuation: a child's `att` MUST be a subset of its parent's;
+//!  5. the parent MUST be in the child's `prf`, and at every link the child's
+//!     `delegator` MUST be the parent's `aud`.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -117,12 +119,49 @@ fn exp_seconds(payload: &Value) -> Option<i64> {
     payload.get("exp").and_then(Value::as_i64)
 }
 
+/// Entries of the `prf` claim.
+fn proofs(payload: &Value) -> impl Iterator<Item = &Value> {
+    payload
+        .get("prf")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+/// Require every token embedded above `child` to have been delegated on by the
+/// agent that received it.
+fn check_links(child: &Value, server_pubkey: &[u8; 32]) -> Result<(), VerifyError> {
+    for proof in proofs(child) {
+        let parent = decode_jwt(proof.as_str().ok_or(VerifyError::Structure(
+            "Malformed parent token in proof chain",
+        ))?)?;
+        if !verify_jwt_signature(&parent, server_pubkey) {
+            return Err(VerifyError::Structure(
+                "Broken chain: invalid parent signature",
+            ));
+        }
+        let delegator = child.get("delegator").and_then(Value::as_str);
+        if delegator.unwrap_or("").is_empty()
+            || delegator != parent.payload.get("aud").and_then(Value::as_str)
+        {
+            return Err(VerifyError::Structure(
+                "Broken chain: delegator is not the parent's audience",
+            ));
+        }
+        check_links(&parent.payload, server_pubkey)?;
+    }
+    Ok(())
+}
+
 /// Verify a parent→child delegation chain.
 ///
 /// - `parent_token`, `token` are the compact EdDSA JWTs.
 /// - `server_pubkey` is the single server key that signs every token.
 /// - `now_unix` is the current time in Unix seconds for expiry checks; pass
-///   `None` to skip the expiry check (signature + attenuation only).
+///   `None` to skip the expiry check.
+///
+/// When both signatures are valid, a broken link between a child and its parent
+/// is returned as [`VerifyError::Structure`].
 pub fn verify_delegation_chain(
     parent_token: &str,
     token: &str,
@@ -134,6 +173,15 @@ pub fn verify_delegation_chain(
 
     let parent_signature_valid = verify_jwt_signature(&parent, server_pubkey);
     let child_signature_valid = verify_jwt_signature(&child, server_pubkey);
+
+    if parent_signature_valid && child_signature_valid {
+        if !proofs(&child.payload).any(|p| p.as_str() == Some(parent_token)) {
+            return Err(VerifyError::Structure(
+                "Broken chain: a listed parent is not in the child proof chain",
+            ));
+        }
+        check_links(&child.payload, server_pubkey)?;
+    }
 
     // Cycle detection over jti across the chain.
     let parent_jti = parent.payload.get("jti").and_then(Value::as_str);

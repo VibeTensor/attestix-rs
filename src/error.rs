@@ -6,7 +6,8 @@ use core::fmt;
 ///
 /// Note: a *cryptographically invalid* signature is **not** an `Err` - it is a
 /// successful verification whose result reports `signature_valid: false`. An
-/// `Err` is reserved for malformed inputs (bad base64, missing fields, etc.).
+/// `Err` is reserved for malformed inputs (bad base64, missing fields, etc.) and
+/// delegation chains whose tokens are not linked to each other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifyError {
     /// The `did:key` / multibase string was malformed.

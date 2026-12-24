@@ -7,11 +7,11 @@ issuer trust or the truth or legal conformity of signed claims.
 
 ## Install from source
 
-Requires Rust 1.88 or later. Pin the reviewed source revision:
+Requires Rust 1.88 or later. Pin the reviewed release:
 
 ```toml
 [dependencies]
-attestix = { git = "https://github.com/VibeTensor/attestix-rs", rev = "527dbfc6340d73e842cc8bbd7192e7c6295a9760" }
+attestix = { git = "https://github.com/VibeTensor/attestix-rs", tag = "v0.4.3" }
 serde_json = "1"
 ```
 
@@ -48,7 +48,7 @@ before using the result to authorize an action.
 | API | Scope |
 | --- | --- |
 | `verify_credential(&Value, now)` | Issuer-bound signature and supplied expiry/status checks. |
-| `verify_delegation_chain(parent, child, server_pubkey, now_unix)` | One EdDSA parent/child pair and capability attenuation. `None` skips expiry checks. |
+| `verify_delegation_chain(parent, child, server_pubkey, now_unix)` | One EdDSA parent/child pair, capability attenuation, the parent's presence in the child's `prf`, and `delegator` = parent `aud` at every link. `None` skips expiry checks. |
 | `try_canonicalize(&Value)` | Checked custom-format bytes; rejects NFC-key collisions and unsupported numeric edges. |
 | `canonicalize(&Value)` | Legacy compatibility helper for trusted values; does not reject ambiguous keys. |
 | `decode_did_key(&str)` | Raw Ed25519 `did:key` decoding. |

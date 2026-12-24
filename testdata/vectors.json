@@ -4,7 +4,6 @@
   "generator": "spec/verify/v1/generate_vectors.py",
   "issuer_did": "did:key:z6Mko5TBPGKHkCxSgmf3aC6p6SGj2auwCfRmBydXJFEwL4ev",
   "issuer_pubkey_raw_hex": "8022fe847be6106443a4030d74d390c8d9a91319b9f51526bc7c3d88a27c9b7b",
-  "issuer_seed_hex": "9d61b19deffdeaf3ee2cd05c0fc7d1bbf2b6c5e4e6b3d2c1a0f9e8d7c6b5a4f3",
   "spec": "attestix-verify-conformance",
   "vector_count": 7,
   "vectors": [
