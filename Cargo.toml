@@ -15,7 +15,7 @@ categories = ["cryptography", "authentication", "wasm"]
 exclude = ["/.github"]
 
 [dependencies]
-ed25519-dalek = { version = "2", default-features = false }
+ed25519-dalek = { version = "3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 bs58 = "0.5"
@@ -28,4 +28,4 @@ hex = "0.4"
 
 [features]
 default = ["std"]
-std = ["ed25519-dalek/std"]
+std = []
