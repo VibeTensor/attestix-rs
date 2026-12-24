@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Upgrade ed25519-dalek 2 to 3, which pulls curve25519-dalek 5.1.0 and clears RUSTSEC-2026-0620 (AVX-512 backend scalar multiplication bug). The public API of this crate is unchanged; the `std` feature no longer forwards to ed25519-dalek, which has no `std` feature in 3.x.
+
 ## [0.4.2] - 2026-10-12
 
 - Use checked canonicalization for untrusted credentials and reject normalized-key collisions.
