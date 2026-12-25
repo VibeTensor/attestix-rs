@@ -17,8 +17,10 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use ed25519_dalek::{Signature, VerifyingKey};
+use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 use std::collections::BTreeSet;
+use std::fmt;
 
 use crate::error::VerifyError;
 
@@ -53,6 +55,85 @@ struct DecodedJwt {
     signature: Vec<u8>,
 }
 
+/// Accepts any JSON value in which no object repeats a key.
+struct UniqueKeys;
+
+impl<'de> Deserialize<'de> for UniqueKeys {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(UniqueKeys)
+    }
+}
+
+impl<'de> Visitor<'de> for UniqueKeys {
+    type Value = UniqueKeys;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a JSON value")
+    }
+    fn visit_bool<E: Error>(self, _: bool) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_i64<E: Error>(self, _: i64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_u64<E: Error>(self, _: u64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_f64<E: Error>(self, _: f64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_str<E: Error>(self, _: &str) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_unit<E: Error>(self) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self, A::Error> {
+        while seq.next_element::<UniqueKeys>()?.is_some() {}
+        Ok(self)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self, A::Error> {
+        let mut seen = BTreeSet::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if !seen.insert(key) {
+                return Err(A::Error::custom("repeated key"));
+            }
+            map.next_value::<UniqueKeys>()?;
+        }
+        Ok(self)
+    }
+}
+
+fn parse_object(bytes: &[u8], error: VerifyError) -> Result<Value, VerifyError> {
+    serde_json::from_slice::<UniqueKeys>(bytes)
+        .and_then(|_| serde_json::from_slice::<Value>(bytes))
+        .ok()
+        .filter(Value::is_object)
+        .ok_or(error)
+}
+
+/// Refuse claims of the wrong type, which would otherwise read as absent.
+fn check_claims(payload: &Value) -> Result<(), VerifyError> {
+    let all = |names: &[&str], ok: fn(&Value) -> bool| {
+        names.iter().all(|name| payload.get(name).is_none_or(ok))
+    };
+    if !all(&["iss", "aud", "sub", "delegator", "jti"], Value::is_string) {
+        return Err(VerifyError::Jwt("a text claim is not a string"));
+    }
+    if !all(&["exp", "nbf", "iat"], |v| {
+        v.as_f64().is_some_and(f64::is_finite)
+    }) {
+        return Err(VerifyError::Jwt("a time claim is not a number"));
+    }
+    if !all(&["att", "prf"], |v| {
+        v.as_array()
+            .is_some_and(|items| items.iter().all(Value::is_string))
+    }) {
+        return Err(VerifyError::Jwt("att or prf is not a list of strings"));
+    }
+    Ok(())
+}
+
 /// Split a compact JWT into header / payload / signature and recover the signed
 /// bytes (`b64url(header).b64url(payload)`).
 fn decode_jwt(token: &str) -> Result<DecodedJwt, VerifyError> {
@@ -63,10 +144,9 @@ fn decode_jwt(token: &str) -> Result<DecodedJwt, VerifyError> {
     let header_bytes = b64url_decode(parts[0])?;
     let payload_bytes = b64url_decode(parts[1])?;
     let signature = b64url_decode(parts[2])?;
-    let header: Value =
-        serde_json::from_slice(&header_bytes).map_err(|_| VerifyError::Jwt("bad header JSON"))?;
-    let payload: Value =
-        serde_json::from_slice(&payload_bytes).map_err(|_| VerifyError::Jwt("bad payload JSON"))?;
+    let header = parse_object(&header_bytes, VerifyError::Jwt("bad header JSON"))?;
+    let payload = parse_object(&payload_bytes, VerifyError::Jwt("bad payload JSON"))?;
+    check_claims(&payload)?;
 
     let mut signing_input = Vec::with_capacity(parts[0].len() + 1 + parts[1].len());
     signing_input.extend_from_slice(parts[0].as_bytes());
@@ -114,9 +194,13 @@ fn att_set(payload: &Value) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
-/// `exp` claim (Unix seconds) if present.
-fn exp_seconds(payload: &Value) -> Option<i64> {
-    payload.get("exp").and_then(Value::as_i64)
+/// `exp` claim (Unix seconds, fraction dropped) if present. `check_claims` has
+/// already refused every value that is not a number.
+fn exp_seconds(payload: &Value) -> Option<f64> {
+    payload
+        .get("exp")
+        .and_then(Value::as_f64)
+        .map(|exp| exp.trunc())
 }
 
 /// Entries of the `prf` claim.
@@ -200,7 +284,7 @@ pub fn verify_delegation_chain(
     let not_expired = match now_unix {
         None => true,
         Some(now) => {
-            let ok = |p: &Value| exp_seconds(p).map(|e| now < e).unwrap_or(true);
+            let ok = |p: &Value| exp_seconds(p).map(|e| (now as f64) < e).unwrap_or(true);
             ok(&parent.payload) && ok(&child.payload)
         }
     };

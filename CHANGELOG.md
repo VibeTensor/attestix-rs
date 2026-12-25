@@ -4,6 +4,7 @@
 
 - Delegation chains: reject a child whose `delegator` is not the audience of its parent, at every link of the proof chain.
 - Delegation chains: reject a parent token that is not in the child's `prf`. Both cases return `VerifyError::Structure`.
+- Delegation tokens: check a fractional `exp`, which was read as no expiry. Reject tokens that repeat a JSON key or have a claim of the wrong type with `VerifyError::Jwt`.
 - Upgrade ed25519-dalek 2 to 3, which pulls curve25519-dalek 5.1.0 and clears RUSTSEC-2026-0620 (AVX-512 backend scalar multiplication bug). The public API of this crate is unchanged; the `std` feature no longer forwards to ed25519-dalek, which has no `std` feature in 3.x.
 
 ## [0.4.2] - 2026-10-12
