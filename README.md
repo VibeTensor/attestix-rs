@@ -62,7 +62,9 @@ Do not substitute the legacy helper to bypass a checked-format error.
 Delegation verification takes a caller-trusted server key and evaluates a pair,
 not an arbitrary full delegation graph. Apply resource/action, identity,
 revocation and freshness rules outside the helper. Set `now_unix` when expiry
-matters; disabling that argument is a deliberate policy choice.
+matters; disabling that argument is a deliberate policy choice. A delegation
+without an `exp` claim does not expire; require one in the application if you
+need it.
 
 ## Wire profile and limitations
 

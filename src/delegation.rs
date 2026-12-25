@@ -112,6 +112,16 @@ fn parse_object(bytes: &[u8], error: VerifyError) -> Result<Value, VerifyError> 
         .ok_or(error)
 }
 
+/// The time claims, read as numbers from the text. `Value` cannot tell a number
+/// from an object that uses serde_json's private number key.
+#[derive(serde::Deserialize)]
+#[allow(dead_code)]
+struct Times {
+    exp: Option<f64>,
+    nbf: Option<f64>,
+    iat: Option<f64>,
+}
+
 /// Refuse claims of the wrong type, which would otherwise read as absent.
 fn check_claims(payload: &Value) -> Result<(), VerifyError> {
     let all = |names: &[&str], ok: fn(&Value) -> bool| {
@@ -146,6 +156,8 @@ fn decode_jwt(token: &str) -> Result<DecodedJwt, VerifyError> {
     let signature = b64url_decode(parts[2])?;
     let header = parse_object(&header_bytes, VerifyError::Jwt("bad header JSON"))?;
     let payload = parse_object(&payload_bytes, VerifyError::Jwt("bad payload JSON"))?;
+    serde_json::from_slice::<Times>(&payload_bytes)
+        .map_err(|_| VerifyError::Jwt("a time claim is not a number"))?;
     check_claims(&payload)?;
 
     let mut signing_input = Vec::with_capacity(parts[0].len() + 1 + parts[1].len());
