@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.4] - Unreleased
+
+- Delegation chains: check `exp` and capability attenuation for every token above the given parent, up to the root, as documented for `not_expired` and `attenuation_is_subset`. Before, only the given pair was checked for both.
+- Delegation chains: a token whose `nbf` is later than `now_unix` is rejected (`not_expired` is false). No clock skew is allowed, as in the Python service.
+
 ## [0.4.3] - 2026-12-27
 
 - Delegation chains: reject a child whose `delegator` is not the audience of its parent, at every link of the proof chain.

@@ -8,9 +8,11 @@
 //!
 //! Chain verification (recursive over `prf[]`):
 //!  1. each JWT signature verifies under the server key;
-//!  2. each JWT is not expired (`exp`) - checked when `now` is supplied;
+//!  2. each JWT is not expired (`exp`) and not used before `nbf` - checked
+//!     when `now` is supplied, for every token up to the root;
 //!  3. cycles (a repeated `jti`) are rejected;
-//!  4. capability attenuation: a child's `att` MUST be a subset of its parent's;
+//!  4. capability attenuation: a child's `att` MUST be a subset of its parent's,
+//!     at every link up to the root;
 //!  5. the parent MUST be in the child's `prf`, and at every link the child's
 //!     `delegator` MUST be the parent's `aud`.
 
@@ -31,9 +33,10 @@ pub struct DelegationResult {
     pub parent_signature_valid: bool,
     /// The child JWT signature verifies under the server key.
     pub child_signature_valid: bool,
-    /// The child's `att` is a subset of the parent's `att`.
+    /// At every link of the chain, the child's `att` is a subset of its parent's.
     pub attenuation_is_subset: bool,
-    /// No token in the chain is expired (only meaningful when `now` is given).
+    /// No token in the chain, up to the root, is expired or before its `nbf`
+    /// (only meaningful when `now` is given).
     pub not_expired: bool,
 }
 
@@ -215,6 +218,16 @@ fn exp_seconds(payload: &Value) -> Option<f64> {
         .map(|exp| exp.trunc())
 }
 
+/// Whether `now` is inside the token's `exp` and `nbf` window. No clock skew
+/// is allowed, like the Python service (PyJWT leeway 0).
+fn in_time(payload: &Value, now_unix: Option<i64>) -> bool {
+    let Some(now) = now_unix.map(|n| n as f64) else {
+        return true;
+    };
+    let nbf = payload.get("nbf").and_then(Value::as_f64);
+    exp_seconds(payload).is_none_or(|e| now < e) && nbf.is_none_or(|n| n <= now)
+}
+
 /// Entries of the `prf` claim.
 fn proofs(payload: &Value) -> impl Iterator<Item = &Value> {
     payload
@@ -225,8 +238,14 @@ fn proofs(payload: &Value) -> impl Iterator<Item = &Value> {
 }
 
 /// Require every token embedded above `child` to have been delegated on by the
-/// agent that received it.
-fn check_links(child: &Value, server_pubkey: &[u8; 32]) -> Result<(), VerifyError> {
+/// agent that received it. Returns whether every link narrows the capabilities
+/// and whether every ancestor is in its time window.
+fn check_links(
+    child: &Value,
+    server_pubkey: &[u8; 32],
+    now_unix: Option<i64>,
+) -> Result<(bool, bool), VerifyError> {
+    let (mut narrows, mut in_window) = (true, true);
     for proof in proofs(child) {
         let parent = decode_jwt(proof.as_str().ok_or(VerifyError::Structure(
             "Malformed parent token in proof chain",
@@ -244,9 +263,13 @@ fn check_links(child: &Value, server_pubkey: &[u8; 32]) -> Result<(), VerifyErro
                 "Broken chain: delegator is not the parent's audience",
             ));
         }
-        check_links(&parent.payload, server_pubkey)?;
+        narrows &= att_set(child).is_subset(&att_set(&parent.payload));
+        in_window &= in_time(&parent.payload, now_unix);
+        let (n, w) = check_links(&parent.payload, server_pubkey, now_unix)?;
+        narrows &= n;
+        in_window &= w;
     }
-    Ok(())
+    Ok((narrows, in_window))
 }
 
 /// Verify a parent→child delegation chain.
@@ -270,13 +293,15 @@ pub fn verify_delegation_chain(
     let parent_signature_valid = verify_jwt_signature(&parent, server_pubkey);
     let child_signature_valid = verify_jwt_signature(&child, server_pubkey);
 
+    let (mut ancestors_narrow, mut ancestors_in_time) = (true, true);
     if parent_signature_valid && child_signature_valid {
         if !proofs(&child.payload).any(|p| p.as_str() == Some(parent_token)) {
             return Err(VerifyError::Structure(
                 "Broken chain: a listed parent is not in the child proof chain",
             ));
         }
-        check_links(&child.payload, server_pubkey)?;
+        (ancestors_narrow, ancestors_in_time) =
+            check_links(&child.payload, server_pubkey, now_unix)?;
     }
 
     // Cycle detection over jti across the chain.
@@ -292,19 +317,15 @@ pub fn verify_delegation_chain(
     let child_att = att_set(&child.payload);
     let attenuation_is_subset = child_att.is_subset(&parent_att);
 
-    // Expiry: every token must satisfy now < exp.
-    let not_expired = match now_unix {
-        None => true,
-        Some(now) => {
-            let ok = |p: &Value| exp_seconds(p).map(|e| (now as f64) < e).unwrap_or(true);
-            ok(&parent.payload) && ok(&child.payload)
-        }
-    };
+    // Time: every token up to the root must satisfy nbf <= now < exp.
+    let not_expired = in_time(&parent.payload, now_unix)
+        && in_time(&child.payload, now_unix)
+        && ancestors_in_time;
 
     Ok(DelegationResult {
         parent_signature_valid,
         child_signature_valid,
-        attenuation_is_subset: attenuation_is_subset && !cycle,
+        attenuation_is_subset: attenuation_is_subset && ancestors_narrow && !cycle,
         not_expired,
     })
 }

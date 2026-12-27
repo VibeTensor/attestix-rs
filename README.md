@@ -11,7 +11,7 @@ Requires Rust 1.88 or later. Pin the reviewed release:
 
 ```toml
 [dependencies]
-attestix = { git = "https://github.com/VibeTensor/attestix-rs", tag = "v0.4.3" }
+attestix = { git = "https://github.com/VibeTensor/attestix-rs", tag = "v0.4.4" }
 serde_json = "1"
 ```
 
@@ -48,7 +48,7 @@ before using the result to authorize an action.
 | API | Scope |
 | --- | --- |
 | `verify_credential(&Value, now)` | Issuer-bound signature and supplied expiry/status checks. |
-| `verify_delegation_chain(parent, child, server_pubkey, now_unix)` | One EdDSA parent/child pair, capability attenuation, the parent's presence in the child's `prf`, and `delegator` = parent `aud` at every link. `None` skips expiry checks. |
+| `verify_delegation_chain(parent, child, server_pubkey, now_unix)` | An EdDSA parent/child pair and every token embedded above it up to the root: signatures, capability attenuation at every link, `exp` and `nbf` of every token, the parent's presence in the child's `prf`, and `delegator` = parent `aud` at every link. `None` skips the time checks. |
 | `try_canonicalize(&Value)` | Checked custom-format bytes; rejects NFC-key collisions and unsupported numeric edges. |
 | `canonicalize(&Value)` | Legacy compatibility helper for trusted values; does not reject ambiguous keys. |
 | `decode_did_key(&str)` | Raw Ed25519 `did:key` decoding. |
@@ -59,10 +59,13 @@ it. Standard `serde_json::Value` parsing may discard exact duplicate JSON member
 before this check. Reject duplicates at an earlier parsing boundary if required.
 Do not substitute the legacy helper to bypass a checked-format error.
 
-Delegation verification takes a caller-trusted server key and evaluates a pair,
-not an arbitrary full delegation graph. Apply resource/action, identity,
-revocation and freshness rules outside the helper. Set `now_unix` when expiry
-matters; disabling that argument is a deliberate policy choice. A delegation
+Delegation verification takes a caller-trusted server key and evaluates a pair
+together with the ancestors embedded in the child's `prf`. A token whose `nbf`
+is later than `now_unix` is rejected like an expired one (`not_expired` is
+false); no clock skew is allowed, as in the Python service. Apply
+resource/action, identity, revocation and freshness rules outside the helper.
+Set `now_unix` when expiry matters; disabling that argument is a deliberate
+policy choice. A delegation
 without an `exp` claim does not expire; require one in the application if you
 need it.
 
