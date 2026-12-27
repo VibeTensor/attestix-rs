@@ -31,7 +31,9 @@ pub fn decode_multibase(multibase: &str) -> Result<[u8; 32], VerifyError> {
         return Err(VerifyError::DidKey("unexpected multicodec length"));
     }
     if decoded[0..2] != ED25519_MULTICODEC_PREFIX {
-        return Err(VerifyError::DidKey("not an ed25519-pub multicodec (expected 0xed01)"));
+        return Err(VerifyError::DidKey(
+            "not an ed25519-pub multicodec (expected 0xed01)",
+        ));
     }
     let mut key = [0u8; 32];
     key.copy_from_slice(&decoded[2..]);

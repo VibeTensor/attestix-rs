@@ -58,7 +58,8 @@ fn check_canonicalize(id: &str, v: &Value) {
     let want_hex = v["canonical_bytes_hex"].as_str().unwrap();
     let got_hex = hex::encode(&got);
     assert_eq!(
-        got_hex, want_hex,
+        got_hex,
+        want_hex,
         "[{id}] canonical bytes mismatch\n got: {got_hex}\nwant: {want_hex}\n got_str: {}",
         String::from_utf8_lossy(&got)
     );
@@ -114,10 +115,9 @@ fn check_verify_credential(id: &str, v: &Value) {
 
     // If the vector ships the signing payload + canonical hex, the port's
     // canonicalizer must reproduce it (the load-bearing byte-match).
-    if let (Some(payload), Some(want_hex)) = (
-        v.get("signing_payload"),
-        v["canonical_bytes_hex"].as_str(),
-    ) {
+    if let (Some(payload), Some(want_hex)) =
+        (v.get("signing_payload"), v["canonical_bytes_hex"].as_str())
+    {
         if !payload.is_null() {
             let got_hex = hex::encode(canonicalize(payload));
             assert_eq!(got_hex, want_hex, "[{id}] signing-payload canonical hex");
