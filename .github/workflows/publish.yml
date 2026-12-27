@@ -61,7 +61,9 @@ jobs:
             exit 1
           fi
           git fetch --no-tags origin "refs/heads/main:refs/remotes/origin/main"
-          git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          # --force: on a tag push, checkout has already written this tag as a
+          # plain ref, and git refuses to replace it with the annotated tag.
+          git fetch --no-tags --force origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
           if ! git merge-base --is-ancestor "refs/tags/$RELEASE_TAG" refs/remotes/origin/main; then
             echo "::error::The release tag must be part of the reviewed main branch"
             exit 1
@@ -117,6 +119,10 @@ jobs:
       - name: Verify crates.io version and uploaded package checksum
         shell: bash
         run: |
+          # cargo publish does not leave the .crate behind. Package the same
+          # tagged source again: the archive is reproducible, so its checksum
+          # must equal the one crates.io reports for the upload.
+          cargo package --locked --no-verify --quiet
           python3 - <<'PY'
           import hashlib
           import json
