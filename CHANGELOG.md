@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.4.4] - Unreleased
+## [0.4.4] - 2026-12-28
 
 - Delegation chains: check `exp` and capability attenuation for every token above the given parent, up to the root, as documented for `not_expired` and `attenuation_is_subset`. Before, only the given pair was checked for both.
 - Delegation chains: a token whose `nbf` is more than 60 seconds later than `now_unix` is rejected (`not_expired` is false). The tolerance is `CLOCK_TOLERANCE_SECONDS`; `exp` has none.
