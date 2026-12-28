@@ -9,7 +9,8 @@
 //! Chain verification (recursive over `prf[]`):
 //!  1. each JWT signature verifies under the server key;
 //!  2. each JWT is not expired (`exp`) and not used before `nbf` - checked
-//!     when `now` is supplied, for every token up to the root;
+//!     when `now` is supplied, for every token up to the root. `nbf` may be up
+//!     to [`CLOCK_TOLERANCE_SECONDS`] ahead of `now`; `exp` has no tolerance;
 //!  3. cycles (a repeated `jti`) are rejected;
 //!  4. capability attenuation: a child's `att` MUST be a subset of its parent's,
 //!     at every link up to the root;
@@ -25,6 +26,11 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::error::VerifyError;
+
+/// Clock tolerance, in seconds, for every not-before check: a delegation `nbf`
+/// and a credential `issuanceDate` / `validFrom` may be this far ahead of the
+/// verifier clock. Expiry (`exp`, `expirationDate`) has no tolerance.
+pub const CLOCK_TOLERANCE_SECONDS: i64 = 60;
 
 /// Structured result of verifying a two-link delegation chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,14 +224,15 @@ fn exp_seconds(payload: &Value) -> Option<f64> {
         .map(|exp| exp.trunc())
 }
 
-/// Whether `now` is inside the token's `exp` and `nbf` window. No clock skew
-/// is allowed, like the Python service (PyJWT leeway 0).
+/// Whether `now` is inside the token's `exp` and `nbf` window. `nbf` may be up
+/// to [`CLOCK_TOLERANCE_SECONDS`] ahead of `now`; `exp` has no tolerance.
 fn in_time(payload: &Value, now_unix: Option<i64>) -> bool {
     let Some(now) = now_unix.map(|n| n as f64) else {
         return true;
     };
     let nbf = payload.get("nbf").and_then(Value::as_f64);
-    exp_seconds(payload).is_none_or(|e| now < e) && nbf.is_none_or(|n| n <= now)
+    exp_seconds(payload).is_none_or(|e| now < e)
+        && nbf.is_none_or(|n| n <= now + CLOCK_TOLERANCE_SECONDS as f64)
 }
 
 /// Entries of the `prf` claim.
@@ -317,7 +324,7 @@ pub fn verify_delegation_chain(
     let child_att = att_set(&child.payload);
     let attenuation_is_subset = child_att.is_subset(&parent_att);
 
-    // Time: every token up to the root must satisfy nbf <= now < exp.
+    // Time: every token up to the root must satisfy nbf <= now + tolerance and now < exp.
     let not_expired = in_time(&parent.payload, now_unix)
         && in_time(&child.payload, now_unix)
         && ancestors_in_time;

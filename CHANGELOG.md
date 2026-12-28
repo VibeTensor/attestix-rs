@@ -3,7 +3,8 @@
 ## [0.4.4] - Unreleased
 
 - Delegation chains: check `exp` and capability attenuation for every token above the given parent, up to the root, as documented for `not_expired` and `attenuation_is_subset`. Before, only the given pair was checked for both.
-- Delegation chains: a token whose `nbf` is later than `now_unix` is rejected (`not_expired` is false). No clock skew is allowed, as in the Python service.
+- Delegation chains: a token whose `nbf` is more than 60 seconds later than `now_unix` is rejected (`not_expired` is false). The tolerance is `CLOCK_TOLERANCE_SECONDS`; `exp` has none.
+- Credentials: a credential whose `issuanceDate` or `validFrom` is more than 60 seconds after `now` is rejected (new `not_before` field, part of `verify()`). Before, a credential dated in the future was accepted. A missing date is not a failure; a malformed one returns `VerifyError::Time`.
 
 ## [0.4.3] - 2026-12-27
 

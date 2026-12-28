@@ -37,6 +37,9 @@ The verifier resolves the Ed25519 key from the signed issuer `did:key` and rejec
 a conflicting present `proof.verificationMethod`. Malformed expiry, signature,
 key or unsupported canonical input returns an error or a failed result. An absent
 expiry is accepted by this profile; enforce mandatory expiry in the application.
+A credential whose `issuanceDate` or `validFrom` is more than
+`CLOCK_TOLERANCE_SECONDS` (60) after `now` is not yet valid (`not_before` is
+false); a missing date is not a failure.
 
 `credentialStatus` is excluded from the signature. `not_revoked` only describes
 the supplied status flag; this verifier does not fetch fresh external revocation
@@ -47,7 +50,7 @@ before using the result to authorize an action.
 
 | API | Scope |
 | --- | --- |
-| `verify_credential(&Value, now)` | Issuer-bound signature and supplied expiry/status checks. |
+| `verify_credential(&Value, now)` | Issuer-bound signature, supplied expiry/status checks, and `issuanceDate` / `validFrom` not more than 60 s after `now`. |
 | `verify_delegation_chain(parent, child, server_pubkey, now_unix)` | An EdDSA parent/child pair and every token embedded above it up to the root: signatures, capability attenuation at every link, `exp` and `nbf` of every token, the parent's presence in the child's `prf`, and `delegator` = parent `aud` at every link. `None` skips the time checks. |
 | `try_canonicalize(&Value)` | Checked custom-format bytes; rejects NFC-key collisions and unsupported numeric edges. |
 | `canonicalize(&Value)` | Legacy compatibility helper for trusted values; does not reject ambiguous keys. |
@@ -61,8 +64,8 @@ Do not substitute the legacy helper to bypass a checked-format error.
 
 Delegation verification takes a caller-trusted server key and evaluates a pair
 together with the ancestors embedded in the child's `prf`. A token whose `nbf`
-is later than `now_unix` is rejected like an expired one (`not_expired` is
-false); no clock skew is allowed, as in the Python service. Apply
+is more than `CLOCK_TOLERANCE_SECONDS` (60) later than `now_unix` is rejected
+like an expired one (`not_expired` is false). `exp` has no tolerance. Apply
 resource/action, identity, revocation and freshness rules outside the helper.
 Set `now_unix` when expiry matters; disabling that argument is a deliberate
 policy choice. A delegation

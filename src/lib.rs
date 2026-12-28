@@ -40,7 +40,7 @@ mod error;
 
 pub use canonical::{canonicalize, try_canonicalize};
 pub use credential::{verify_credential, CredentialResult};
-pub use delegation::{verify_delegation_chain, DelegationResult};
+pub use delegation::{verify_delegation_chain, DelegationResult, CLOCK_TOLERANCE_SECONDS};
 pub use didkey::{
     decode_did_key, decode_multibase, encode_did_key, encode_multibase, ED25519_MULTICODEC_PREFIX,
 };

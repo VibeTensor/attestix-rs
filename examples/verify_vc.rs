@@ -41,6 +41,7 @@ fn main() {
 
     println!("signature_valid = {}", result.signature_valid);
     println!("not_expired     = {}", result.not_expired);
+    println!("not_before      = {}", result.not_before);
     println!("not_revoked     = {}", result.not_revoked);
     println!("verify          = {}", result.verify());
     assert!(result.verify(), "this VC should verify");

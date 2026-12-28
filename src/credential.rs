@@ -2,14 +2,15 @@
 //!
 //! Matches `attestix/services/credential_service.py`:
 //! the VC is signed over every top-level field EXCEPT `proof` and
-//! `credentialStatus` (`MUTABLE_FIELDS`). Verification ANDs three checks:
-//! `signature_valid AND not_expired AND not_revoked`.
+//! `credentialStatus` (`MUTABLE_FIELDS`). Verification ANDs four checks:
+//! `signature_valid AND not_expired AND not_before AND not_revoked`.
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 
 use crate::canonical::try_canonicalize;
+use crate::delegation::CLOCK_TOLERANCE_SECONDS;
 use crate::didkey::decode_did_key;
 use crate::error::VerifyError;
 
@@ -23,6 +24,9 @@ pub struct CredentialResult {
     pub signature_valid: bool,
     /// `now < expirationDate` (or no `expirationDate` present).
     pub not_expired: bool,
+    /// `issuanceDate` and `validFrom`, where present, are at most
+    /// [`CLOCK_TOLERANCE_SECONDS`](crate::CLOCK_TOLERANCE_SECONDS) after `now`.
+    pub not_before: bool,
     /// `credentialStatus.revoked` is falsy (an external verifier without a
     /// revocation list assumes not-revoked).
     pub not_revoked: bool,
@@ -31,11 +35,11 @@ pub struct CredentialResult {
 }
 
 impl CredentialResult {
-    /// `verify` = signature_valid AND not_expired AND not_revoked.
+    /// `verify` = signature_valid AND not_expired AND not_before AND not_revoked.
     /// (`structure_valid` is reported separately; a structurally broken VC
     /// surfaces as an `Err` from [`verify_credential`].)
     pub fn verify(&self) -> bool {
-        self.signature_valid && self.not_expired && self.not_revoked
+        self.signature_valid && self.not_expired && self.not_before && self.not_revoked
     }
 }
 
@@ -78,11 +82,13 @@ pub fn verify_credential(vc: &Value, now: OffsetDateTime) -> Result<CredentialRe
 
     let signature_valid = verify_proof(obj, &pubkey, proof_value)?;
     let not_expired = check_not_expired(obj, now)?;
+    let not_before = check_not_before(obj, now)?;
     let not_revoked = check_not_revoked(obj);
 
     Ok(CredentialResult {
         signature_valid,
         not_expired,
+        not_before,
         not_revoked,
         structure_valid,
     })
@@ -127,6 +133,24 @@ fn check_not_expired(obj: &Map<String, Value>, now: OffsetDateTime) -> Result<bo
             Ok(now < exp)
         }
     }
+}
+
+/// `issuanceDate` and `validFrom` (each optional) must not be more than
+/// `CLOCK_TOLERANCE_SECONDS` after `now`, the same rule as a delegation `nbf`.
+fn check_not_before(obj: &Map<String, Value>, now: OffsetDateTime) -> Result<bool, VerifyError> {
+    let latest = now + time::Duration::seconds(CLOCK_TOLERANCE_SECONDS);
+    for (field, invalid) in [
+        ("issuanceDate", "invalid issuanceDate"),
+        ("validFrom", "invalid validFrom"),
+    ] {
+        if let Some(raw) = obj.get(field) {
+            let start = parse_rfc3339(raw.as_str().ok_or(VerifyError::Time(invalid))?)?;
+            if start > latest {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// `credentialStatus.revoked` falsy implies not revoked.
