@@ -33,13 +33,21 @@ fn check(v: &Value, now: time::OffsetDateTime) -> Result<(), String> {
                 exp["verify"].as_bool().unwrap(),
             );
             if (sig_ok, verify) != want {
-                return Err(format!("(signature_valid, verify) = {:?}, want {want:?}", (sig_ok, verify)));
+                return Err(format!(
+                    "(signature_valid, verify) = {:?}, want {want:?}",
+                    (sig_ok, verify)
+                ));
             }
         }
         "did_key_refused" => {
             let reason = exp["reason"].as_str().unwrap();
             match decode_did_key(input["did"].as_str().unwrap()) {
-                Ok(k) => return Err(format!("decoded to {}, want refusal ({reason})", hex::encode(k))),
+                Ok(k) => {
+                    return Err(format!(
+                        "decoded to {}, want refusal ({reason})",
+                        hex::encode(k)
+                    ))
+                }
                 Err(e) if !e.to_string().contains(reason) => {
                     return Err(format!("refused with '{e}', want reason '{reason}'"))
                 }
@@ -75,12 +83,20 @@ fn ed25519_policy_vectors() {
 
     let failures: Vec<String> = vectors
         .iter()
-        .filter_map(|v| check(v, now).err().map(|e| format!("{}: {e}", v["id"].as_str().unwrap())))
+        .filter_map(|v| {
+            check(v, now)
+                .err()
+                .map(|e| format!("{}: {e}", v["id"].as_str().unwrap()))
+        })
         .collect();
     eprintln!(
         "ed25519-policy: {}/{} vectors passed",
         vectors.len() - failures.len(),
         vectors.len()
     );
-    assert!(failures.is_empty(), "failing vectors:\n{}", failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "failing vectors:\n{}",
+        failures.join("\n")
+    );
 }
