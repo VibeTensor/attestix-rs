@@ -4,6 +4,7 @@
 //! The `0xed01` prefix is the unsigned-varint multicodec code for `ed25519-pub`.
 
 use crate::error::VerifyError;
+use ed25519_dalek::VerifyingKey;
 
 /// Multicodec prefix for an Ed25519 public key (`ed25519-pub`).
 pub const ED25519_MULTICODEC_PREFIX: [u8; 2] = [0xed, 0x01];
@@ -11,7 +12,8 @@ pub const ED25519_MULTICODEC_PREFIX: [u8; 2] = [0xed, 0x01];
 /// Decode a full `did:key:z…` string into the raw 32-byte Ed25519 public key.
 ///
 /// Strips the `did:key:z` prefix, base58btc-decodes, asserts the first two bytes
-/// are `0xed 0x01`, and returns the remaining 32 bytes.
+/// are `0xed 0x01`, and returns the remaining 32 bytes. Refuses small-order and
+/// non-canonical keys.
 pub fn decode_did_key(did: &str) -> Result<[u8; 32], VerifyError> {
     let multibase = did
         .strip_prefix("did:key:")
@@ -19,7 +21,8 @@ pub fn decode_did_key(did: &str) -> Result<[u8; 32], VerifyError> {
     decode_multibase(multibase)
 }
 
-/// Decode a `z…` multibase body (the part after `did:key:`) into the raw key.
+/// Decode a `z…` multibase body (the part after `did:key:`) into the raw key,
+/// refusing small-order and non-canonical keys.
 pub fn decode_multibase(multibase: &str) -> Result<[u8; 32], VerifyError> {
     let b58 = multibase
         .strip_prefix('z')
@@ -37,7 +40,20 @@ pub fn decode_multibase(multibase: &str) -> Result<[u8; 32], VerifyError> {
     }
     let mut key = [0u8; 32];
     key.copy_from_slice(&decoded[2..]);
+    // A small-order key signs for nobody, since anyone can make signatures that
+    // verify under it, and a non-canonical encoding (y >= p) aliases another key.
+    if is_non_canonical(&key) {
+        return Err(VerifyError::DidKey("non-canonical Ed25519 key encoding"));
+    }
+    if VerifyingKey::from_bytes(&key).is_ok_and(|k| k.is_weak()) {
+        return Err(VerifyError::DidKey("small-order Ed25519 key"));
+    }
     Ok(key)
+}
+
+/// True when the encoded y (sign bit cleared) is >= p = 2^255 - 19.
+fn is_non_canonical(key: &[u8; 32]) -> bool {
+    key[31] & 0x7f == 0x7f && key[1..31].iter().all(|&b| b == 0xff) && key[0] >= 0xed
 }
 
 /// Encode a raw 32-byte Ed25519 public key as the `z…` multibase body.
