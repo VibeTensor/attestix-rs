@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.5] - Unreleased
+
+### Security
+
+- `decode_did_key` and `decode_multibase` refuse small-order and non-canonical Ed25519 keys, as the strict policy shared by all Attestix SDKs requires.
+
 ## [0.4.4] - 2026-12-28
 
 - Delegation chains: check `exp` and capability attenuation for every token above the given parent, up to the root, as documented for `not_expired` and `attenuation_is_subset`. Before, only the given pair was checked for both.
