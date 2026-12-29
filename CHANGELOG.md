@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.4.5] - RELEASE_DATE
+## [0.4.5] - 2026-12-29
 
 ### Security
 
