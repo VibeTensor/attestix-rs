@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.4.5] - Unreleased
+## [0.4.5] - RELEASE_DATE
 
 ### Security
 
